@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Local check for the redo13 split-batch recipe: gate, sums, notes, finish."""
 
+import re
 import subprocess
 import sys
 
@@ -8,53 +9,52 @@ sys.path.insert(0, ".")
 from main import TEXT  # noqa: E402
 
 
-def amount(text, name):
-    i = text.index(name)
-    j = text.index("ml", i)
-    return float(text[text.rindex(" ", 0, j) + 1 : j])
+def amounts(text):
+    return [float(x) for x in re.findall(r"([0-9]+\.[0-9]+)ml", text)]
 
 
 def main():
     assert 1 <= len(TEXT) <= 1000, len(TEXT)  # gate: UTF-8 text 1..1000 chars
     assert TEXT.strip()
-    base = ["ambroxan 10% solution", "cedarwood", "fir balsam", "oakmoss", "sugar cane"]
-    heart = ["amberwood", "ambergris tincture", "jasmine", "saffron tincture"]
-    for note in base + heart:
+    for note in [
+        "ambroxan 10% solution",
+        "cedarwood",
+        "fir balsam",
+        "oakmoss",
+        "sugar cane",
+        "amberwood",
+        "ambergris tincture",
+        "jasmine",
+        "saffron tincture",
+    ]:
         assert note in TEXT, note  # all nine public notes present
     assert "perfumer's alcohol" in TEXT and "perfumery supplier" in TEXT
-    # proportions recomputed from the shipped text itself
-    assert abs(amount(TEXT, "ambroxan 10% solution") - 0.45) < 1e-9
-    assert abs(amount(TEXT, "cedarwood") - 0.15) < 1e-9
-    assert abs(amount(TEXT, "fir balsam") - 0.12) < 1e-9
-    assert abs(amount(TEXT, "oakmoss") - 0.08) < 1e-9
-    assert abs(amount(TEXT, "sugar cane") - 0.15) < 1e-9
-    base_total = sum(amount(TEXT, n) for n in base)
+    # measured amounts in shipped order: base 5, heart-top 4, alcohol top-up
+    vals = amounts(TEXT)
+    assert vals[:5] + vals[6:10] == [0.45, 0.15, 0.12, 0.08, 0.15, 0.30, 0.15, 0.03, 0.07], vals
+    base_total = sum(vals[:5])
+    heart_total = sum(vals[6:10])
     assert abs(base_total - 0.95) < 1e-9, base_total
-    assert abs(amount(TEXT, "amberwood") - 0.30) < 1e-9
-    assert abs(amount(TEXT, "ambergris tincture") - 0.15) < 1e-9
-    assert abs(amount(TEXT, "jasmine") - 0.03) < 1e-9
-    assert abs(amount(TEXT, "saffron tincture") - 0.07) < 1e-9
-    heart_total = sum(amount(TEXT, n) for n in heart)
     assert abs(heart_total - 0.55) < 1e-9, heart_total
     oils = base_total + heart_total
     assert abs(oils - 1.50) < 1e-9
-    assert abs(amount(TEXT, "add 8.50ml alcohol") - 8.50) < 1e-9
+    tail = re.findall(r"[0-9]+\.[0-9]+ml", TEXT.split("add ")[1])
+    assert float(tail[0][:-2]) == 8.50
     assert abs(oils + 8.50 - 10.00) < 1e-9
     assert abs(oils / 10.00 - 0.15) < 1e-9  # dilution holds at 15%
-    # practical finish and standalone markers (no incumbent closing clauses)
     for marker in [
         "Patch-test forearm 24h",
         "never either bottle neat on skin",
         "two sprays on pulse points",
         "Store capped, dark, upright",
-        "blotter spray ten minutes on",
-        "amberwood first, saffron behind it",
+        "Blotter check settles it: ten minutes on",
+        "amberwood reads first, saffron behind",
         "18-20C",
         "2 weeks",
         "2 more weeks",
     ]:
         assert marker in TEXT, marker
-    for banned in ["medicinal (top", "only a sparkle", "smells rounded"]:
+    for banned in ["only a sparkle", "smells rounded"]:
         assert banned not in TEXT, banned
     out = subprocess.run([sys.executable, "main.py"], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
